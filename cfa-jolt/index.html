@@ -124,17 +124,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .cow-celebrate-panel{width:min(450px,100%);max-height:min(92dvh,800px);overflow:auto;background:linear-gradient(180deg,#fff9fb,#ffffff 72%);border:1px solid #f3dae1;border-radius:24px;padding:26px 24px 24px;box-shadow:0 30px 85px #21051055;text-align:center;position:relative}
 .cow-celebrate-close{position:absolute;top:14px;right:14px;min-width:42px;min-height:42px;border:1px solid #f2d8df;border-radius:12px;background:#fff;color:#7b3850;font-size:20px;font-weight:650}
 .cow-celebrate-symbol{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:30px;background:#e8f4eb;color:#277650;font-size:12px;font-weight:800;letter-spacing:.2px}
-.cow-celebrate-art{height:255px;display:flex;align-items:flex-end;justify-content:center;position:relative;margin:0 auto 5px}
+.cow-celebrate-art{height:278px;display:flex;align-items:flex-end;justify-content:center;position:relative;margin:0 auto 5px}
 .cow-celebrate-shadow{position:absolute;bottom:12px;left:50%;width:115px;height:17px;margin-left:-57.5px;border-radius:50%;background:rgba(48,33,40,.10);filter:blur(5px);animation:cow-shadow-hop .82s ease-in-out 3}
-.cow-celebrate-img{position:relative;z-index:1;display:block;width:175px;max-height:240px;object-fit:contain;transform-origin:center bottom;animation:cow-vertical-hop .82s ease-in-out 3;will-change:transform;filter:drop-shadow(0 3px 3px #17181f1c)}
+.cow-celebrate-sprite{position:relative;z-index:1;display:block;flex:none;width:175px;transform-origin:center bottom;animation:cow-vertical-hop .82s ease-in-out 3;will-change:transform}
+.cow-celebrate-img{display:block;width:100%;height:auto;max-height:240px;object-fit:contain;filter:drop-shadow(0 3px 3px #17181f1c)}
+.cow-celebrate-hat{position:absolute;z-index:2;display:block;left:50%;top:-33px;width:116px;height:auto;transform:translateX(-53%) rotate(-5deg);pointer-events:none;filter:drop-shadow(0 2px 2px rgba(74,22,30,.15))}
 .cow-celebrate-panel h2{font-size:26px;letter-spacing:-.7px;margin:8px 0}
 .cow-celebrate-panel p{margin:0 auto 18px;max-width:370px;font-size:14px;line-height:1.55;color:#726a6e}
 .cow-celebrate-panel .btn{min-width:160px;min-height:46px}
 @keyframes cow-vertical-hop{0%,100%{transform:translateY(0)}13%{transform:translateY(0)}43%{transform:translateY(-60px)}69%{transform:translateY(-9px)}80%{transform:translateY(0)}}
 @keyframes cow-shadow-hop{0%,100%{transform:scaleX(1);opacity:.65}43%{transform:scaleX(.6);opacity:.25}80%{transform:scaleX(1);opacity:.65}}
 @keyframes cow-celebrate-fade{from{opacity:0}to{opacity:1}}
-@media(max-width:650px){.cow-celebrate-panel{padding:24px 18px 22px;border-radius:21px}.cow-celebrate-art{height:235px}.cow-celebrate-img{width:162px}.cow-celebrate-panel h2{font-size:23px}}
-@media(prefers-reduced-motion:reduce){.cow-celebrate-overlay,.cow-celebrate-shadow,.cow-celebrate-img{animation:none!important}.cow-celebrate-img{will-change:auto}}
+@media(max-width:650px){.cow-celebrate-panel{padding:24px 18px 22px;border-radius:21px}.cow-celebrate-art{height:255px}.cow-celebrate-sprite{width:162px}.cow-celebrate-hat{width:108px;top:-31px}.cow-celebrate-panel h2{font-size:23px}}
+@media(prefers-reduced-motion:reduce){.cow-celebrate-overlay,.cow-celebrate-shadow,.cow-celebrate-sprite{animation:none!important}.cow-celebrate-sprite{will-change:auto}}
 
 /* CFA Spark palette refresh — secondary slate navy from supplied Chick-fil-A swatches.
    Keep heritage red (#9e0a23) as primary and green only for confirmed success. */
@@ -436,12 +438,15 @@ function showCowCelebration(checklist){
  overlay.setAttribute("aria-modal","true");
  overlay.setAttribute("aria-labelledby","cow-celebrate-title");
  const title=esc(checklist.title);
+ // December-only festive accessory, based on the restaurant's Los Angeles local date.
+ const isDecember=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",month:"numeric"}).format(new Date())==="12";
+ const santaHat=isDecember?'<img class="cow-celebrate-hat" src="/cow-santa-hat-december.webp" alt="" aria-hidden="true" draggable="false">':'';
  overlay.innerHTML='<div class="cow-celebrate-panel">'+
  '<button type="button" class="cow-celebrate-close" aria-label="Close celebration">✕</button>'+
  '<div class="cow-celebrate-symbol">✓ Checklist completed</div>'+
  '<div class="cow-celebrate-art">'+
  '<span class="cow-celebrate-shadow" aria-hidden="true"></span>'+
- '<img class="cow-celebrate-img" src="/cow-spark-approved.webp" width="175" height="215" alt="Happy cow jumping up and down" draggable="false">'+
+ '<span class="cow-celebrate-sprite"><img class="cow-celebrate-img" src="/cow-spark-approved.webp" width="175" height="215" alt="Happy cow jumping up and down" draggable="false">'+santaHat+'</span>'+
  '</div>'+
  '<h2 id="cow-celebrate-title">Moo-velous work! 🎉</h2>'+
  '<p>You finished <strong>'+title+'</strong>. Every task is checked off!</p>'+

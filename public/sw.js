@@ -1,6 +1,6 @@
 /* CFA Spark PWA: cache only public install assets, never private operational data. */
-const ASSET_CACHE="cfa-spark-pwa-assets-v5";
-const ASSETS=["/offline.html","/spark-cfa-favicon-64-v2.png","/spark-cfa-icon-192-v2.png","/spark-cfa-icon-512-v2.png","/spark-cfa-apple-touch-180-v2.png","/manifest.webmanifest","/cow-spark-approved.webp"];
+const ASSET_CACHE="cfa-spark-pwa-assets-v6";
+const ASSETS=["/offline.html","/spark-cfa-favicon-64-v2.png","/spark-cfa-icon-192-v2.png","/spark-cfa-icon-512-v2.png","/spark-cfa-apple-touch-180-v2.png","/manifest.webmanifest","/cow-spark-approved.webp","/cow-santa-hat-december.webp"];
 self.addEventListener("install",event=>{
  event.waitUntil(caches.open(ASSET_CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting()));
 });
