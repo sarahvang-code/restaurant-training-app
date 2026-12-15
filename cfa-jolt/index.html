@@ -260,6 +260,27 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .safety-tabs button{min-height:47px}
 }
 
+
+/* Food safety evidence camera/file picker, responsive to iPad and iPhone viewports. */
+.safety-evidence-form{display:flex;flex-direction:column;gap:12px;align-items:stretch}
+.safety-answer-form .safety-answer-line{display:flex;align-items:center;gap:9px;min-width:0}
+.safety-answer-form .safety-answer-line>input{flex:1;min-width:0}
+.safety-photo-box{padding:12px;border:1px solid #cbd7df;background:#f5f9fb;border-radius:12px}
+.safety-photo-label{font-size:13px;font-weight:750;margin-bottom:10px;line-height:1.4}
+.safety-photo-actions{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.safety-photo-label-button{display:inline-flex;align-items:center;justify-content:center;min-height:46px;cursor:pointer;padding:10px 14px;margin:0;touch-action:manipulation}
+.safety-photo-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden;clip-path:inset(50%);}
+.safety-photo-input:focus-visible+.safety-photo-label-button{outline:3px solid #9e0a23;outline-offset:2px}
+.safety-photo-selected{font-size:12px;color:#4c5965;margin-top:10px;line-height:1.5}
+.safety-photo-preview,.safety-evidence-image{display:block;width:100%;height:auto;max-height:270px;object-fit:contain;margin-top:12px;border-radius:9px;border:1px solid #e1dde0;background:white}
+.safety-photo-preview[hidden],.safety-photo-view[hidden]{display:none}
+.safety-photo-view{width:100%}
+@media(max-width:650px){
+ .safety-photo-actions{flex-direction:column;align-items:stretch}
+ .safety-photo-label-button{width:100%;min-height:50px}
+ .safety-evidence-form .safety-answer-line{width:100%}
+}
+
 </style></head><body><div id="app"></div><div id="toast-root"></div>
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0?bundle";
@@ -465,11 +486,15 @@ const FOOD_SAFETY_SECTIONS=[
 ];
 const FOOD_SAFETY_ITEMS=FOOD_SAFETY_SECTIONS.flatMap(([section,items],sectionIndex)=>items.map(([type,prompt],itemIndex)=>({key:"fs-"+(sectionIndex+1)+"-"+(itemIndex+1),section,type,prompt})));
 const safetyToday=()=>s.safetyResults.filter(x=>x.service_date===today());
+const SAFETY_PHOTO_BUCKET="spark-food-safety-evidence";
+const safetyNeedsPhoto=item=>item.key==="fs-3-4"||item.key==="fs-4-1";
+const safetyIsComplete=(item,record)=>Boolean(record&&(!safetyNeedsPhoto(item)||record.photo_path));
 function safetyItemMarkup(item){
  const saved=safetyToday().find(x=>x.item_key===item.key);
  const result=saved?.result||"";
  const label=item.prompt;
  const status=result==="No"||result==="Not Provided"?"needs-attention":"";
+ const isComplete=safetyIsComplete(item,saved);
  const completed=saved?'<div class="muted tiny safety-by">'+(status?'<strong style="color:#a20a28">Needs attention · </strong>':'')+'Recorded '+fmt(saved.completed_at)+' by '+esc(s.people.find(p=>p.id===saved.completed_by)?.full_name|| (saved.completed_by===s.user.id?s.profile.full_name:"Team member")||"Team member")+'</div>':'';
  let controls="";
  if(item.type==="yesno"){
@@ -479,26 +504,36 @@ function safetyItemMarkup(item){
    const isNumber=item.type==="number",isDate=item.type==="date";
    const inputType=isNumber?"number":isDate?"date":"text";
    const val=(isNumber&&result.endsWith("°F"))?result.slice(0,-2):result;
+   const needsPhoto=safetyNeedsPhoto(item);
+   const photoField=needsPhoto?
+    '<div class="safety-photo-box"><div class="safety-photo-label">📷 Photo evidence required <span class="muted tiny">(test strip beside the labeled bottle or case)</span></div>'+
+    '<div class="safety-photo-actions"><label class="btn secondary sm safety-photo-label-button" for="camera-'+item.key+'">📷 Take photo</label><input class="safety-photo-input" id="camera-'+item.key+'" name="camera" type="file" accept="image/*" capture="environment" data-photo-role="camera" aria-label="Take photo for '+esc(label)+'">'+
+    '<label class="btn secondary sm safety-photo-label-button" for="upload-'+item.key+'">▧ Choose photo</label><input class="safety-photo-input" id="upload-'+item.key+'" name="upload" type="file" accept="image/*" data-photo-role="upload" aria-label="Choose photo for '+esc(label)+'"></div>'+
+    '<div class="safety-photo-selected" aria-live="polite">'+(saved?.photo_path?'✓ Photo saved. You can replace it by taking or choosing another photo.':'No photo attached yet')+'</div>'+
+    (saved?.photo_path?'<button class="btn linklike sm" type="button" data-action="safetyphoto" data-key="'+item.key+'">View saved evidence</button><div class="safety-photo-view" hidden></div>':'')+
+    '<img class="safety-photo-preview" alt="Selected evidence photo preview" hidden>'+
+    '</div>':'';
+
    const placeholder=isNumber?"Temperature in °F":isDate?"Select date":"Enter result or reading";
-   controls='<form class="safety-answer-form" data-form="safety-answer"><input type="hidden" name="item_key" value="'+item.key+'"><input name="result" aria-label="'+esc(label)+'" type="'+inputType+'" '+(isNumber?'inputmode="decimal" min="-100" max="400" step="0.1" ':'')+'value="'+esc(val)+'" placeholder="'+placeholder+'" required maxlength="500"><button type="submit" class="btn sm">Save</button></form>';
+   controls='<form class="safety-answer-form '+(needsPhoto?'safety-evidence-form':'')+'" data-form="safety-answer"><input type="hidden" name="item_key" value="'+item.key+'"><div class="safety-answer-line"><input name="result" aria-label="'+esc(label)+'" type="'+inputType+'" '+(isNumber?'inputmode="decimal" min="-100" max="400" step="0.1" ':'')+'value="'+esc(val)+'" placeholder="'+placeholder+'" required maxlength="500"><button type="submit" class="btn sm">Save</button></div>'+photoField+'</form>';
  }
- return '<article class="safety-check '+(saved?"recorded":"")+'" id="safety-'+item.key+'"><div class="safety-prompt"><span class="safety-checkmark" aria-hidden="true">'+(saved?"✓":"○")+'</span><div class="safety-prompt-body"><div class="safety-question">'+esc(label)+'</div>'+completed+'</div></div>'+controls+'</article>';
+ return '<article class="safety-check '+(isComplete?"recorded":"")+'" id="safety-'+item.key+'"><div class="safety-prompt"><span class="safety-checkmark" aria-hidden="true">'+(isComplete?"✓":"○")+'</span><div class="safety-prompt-body"><div class="safety-question">'+esc(label)+'</div>'+completed+'</div></div>'+controls+'</article>';
 }
 function foodSafetyHtml(){
  const rows=safetyToday();
- const done=FOOD_SAFETY_ITEMS.filter(x=>rows.some(r=>r.item_key===x.key)).length;
+ const done=FOOD_SAFETY_ITEMS.filter(x=>safetyIsComplete(x,rows.find(r=>r.item_key===x.key))).length;
  const attention=rows.filter(r=>r.result==="No"||r.result==="Not Provided").length;
  const pct=Math.round(done/FOOD_SAFETY_ITEMS.length*100);
  return '<section class="safety-wrap">'+
  '<div class="card safety-summary"><div class="row between wrap"><div><h2 style="margin:0 0 7px">Opening Food Safety Inspection</h2><p class="muted small" style="margin:0">Today · '+esc(new Date().toLocaleDateString("en-US",{timeZone:"America/Los_Angeles",weekday:"long",month:"long",day:"numeric"}))+' · FOH & BOH</p></div><span class="pill '+(done===FOOD_SAFETY_ITEMS.length?"success":"navy")+'">'+done+' / '+FOOD_SAFETY_ITEMS.length+' answered</span></div><div style="margin-top:17px">'+progressBar(pct)+'</div><div class="muted small" style="margin-top:9px">'+(done===FOOD_SAFETY_ITEMS.length?"All prompts answered. Review any flagged results before closing the inspection.":(FOOD_SAFETY_ITEMS.length-done)+" prompts still awaiting a result.")+(attention?' · <strong style="color:#a20a28">'+attention+' flagged result(s)</strong>':'')+'</div></div>'+
- '<div class="box-note" style="margin:16px 0">Adapted from your Food Safety reference sheet. Its example shows an opening window of 6:00–8:00 AM; confirm your store’s actual schedule and approved safety limits. Record real readings. Photo-evidence questions currently accept a written reading or note, not a photo upload. Answers save individually and show who recorded them.</div>'+
+ '<div class="box-note" style="margin:16px 0">Adapted from your Food Safety reference sheet. Its example shows an opening window of 6:00–8:00 AM; confirm your store’s actual schedule and approved safety limits. Record real readings. Photo-evidence questions require an uploaded image before the answer can count as completed. Tap Take photo to use the camera on supported iPads and phones. Answers save individually and show who recorded them.</div>'+
  FOOD_SAFETY_SECTIONS.map(([section,items],i)=>{
   const set=FOOD_SAFETY_ITEMS.filter(x=>x.section===section);
-  const complete=set.filter(x=>rows.some(r=>r.item_key===x.key)).length;
+  const complete=set.filter(x=>safetyIsComplete(x,rows.find(r=>r.item_key===x.key))).length;
   return '<section class="card safety-section" aria-label="'+esc(section)+'"><div class="row between wrap safety-section-title"><h3>'+esc(section)+'</h3><span class="pill dim">'+complete+' / '+set.length+'</span></div><div class="safety-items">'+set.map(safetyItemMarkup).join("")+'</div></section>';
  }).join("")+'</section>';
 }
-async function saveFoodSafety(key,value){
+async function saveFoodSafety(key,value,photoFile=null){
  const item=FOOD_SAFETY_ITEMS.find(x=>x.key===key);
  if(!item||!staff())throw Error("Food Safety item is not available.");
  let result=String(value||"").trim();
@@ -512,7 +547,24 @@ async function saveFoodSafety(key,value){
   if(!["Yes","No","Not Provided"].includes(result))throw Error("Choose Yes, No, or Not Provided.");
  }else if(result.length<1||result.length>500)throw Error("Enter a result of up to 500 characters.");
  const old=safetyToday().find(x=>x.item_key===key);
+ let photoPath=old?.photo_path||null;
+ if(safetyNeedsPhoto(item)){
+  if(photoFile){
+   const types={"image/jpeg":"jpg","image/png":"png","image/webp":"webp","image/heic":"heic","image/heif":"heif"};
+   const extension=types[photoFile.type];
+   if(!extension)throw Error("Use a JPEG, PNG, WebP, or HEIC photo.");
+   if(photoFile.size===0||photoFile.size>15728640)throw Error("Photo must be under 15 MB and not empty.");
+   const serviceDate=today();
+   const path=s.user.id+"/"+serviceDate+"/"+key+"/"+crypto.randomUUID()+"."+extension;
+   const upload=await sb.storage.from(SAFETY_PHOTO_BUCKET).upload(path,photoFile,{contentType:photoFile.type,cacheControl:"3600",upsert:false});
+   if(upload.error)throw upload.error;
+   photoPath=path;
+  }else if(!photoPath){
+   throw Error("Take or choose a photo of the test strip before saving this answer.");
+  }
+ }
  const payload={service_date:today(),item_key:key,result,completed_at:new Date().toISOString(),completed_by:s.user.id};
+ if(safetyNeedsPhoto(item))payload.photo_path=photoPath;
  const pos=window.scrollY;
  let query;
  if(old)query=sb.from("food_safety_results").update(payload).eq("id",old.id).select("id").single();
@@ -523,6 +575,17 @@ async function saveFoodSafety(key,value){
  requestAnimationFrame(()=>window.scrollTo({top:pos,behavior:"instant"}));
 }
 
+async function viewSafetyPhoto(key,container){
+ const item=FOOD_SAFETY_ITEMS.find(x=>x.key===key);
+ const record=safetyToday().find(x=>x.item_key===key);
+ if(!item||!safetyNeedsPhoto(item)||!record?.photo_path)throw Error("There is no saved photo for this question.");
+ const {data,error}=await sb.storage.from(SAFETY_PHOTO_BUCKET).createSignedUrl(record.photo_path,120);
+ if(error)throw error;
+ if(!container.isConnected)return;
+ container.innerHTML='<img class="safety-evidence-image" alt="Saved food safety test strip evidence photo">';
+ container.querySelector("img").src=data.signedUrl;
+ container.hidden=false;
+}
 function temperaturesHtml(){
  const rows=s.temps.slice(0,70).map(t=>{
  const outside=(t.min_f!==null&&Number(t.temperature_f)<Number(t.min_f))||(t.max_f!==null&&Number(t.temperature_f)>Number(t.max_f));
@@ -586,6 +649,12 @@ document.addEventListener("click",async ev=>{
  if(a==="tempnew"){s.tempModal=true;render();}
  if(a==="safetytab"){s.safetyTab=id==="logs"?"logs":"checklist";render();}
  if(a==="safetychoice"){try{await saveFoodSafety(b.dataset.key,b.dataset.value);}catch(e){err(e);}}
+ if(a==="safetyphoto"){
+  b.disabled=true;
+  try{await viewSafetyPhoto(b.dataset.key,b.parentElement.querySelector(".safety-photo-view"));}
+  catch(e){err(e);}
+  finally{if(b.isConnected)b.disabled=false;}
+ }
  if(a==="close"||a==="backdrop"){s.editor=null;s.tempModal=false;render();}
  if(a==="toggle"){await toggleTask(id);}
  if(a==="archive"){await archiveChecklist(id);}
@@ -594,6 +663,20 @@ document.addEventListener("click",async ev=>{
 });
 document.addEventListener("change",async ev=>{
  const t=ev.target;
+ if(t.matches(".safety-photo-input")){
+  const form=t.closest("form");
+  if(!form)return;
+  const selected=t.files?.[0];
+  if(!selected)return;
+  for(const other of form.querySelectorAll(".safety-photo-input"))if(other!==t)other.value="";
+  const text=form.querySelector(".safety-photo-selected");
+  if(text)text.textContent="✓ Selected: "+selected.name+" ("+Math.round(selected.size/1024)+" KB). Tap Save to upload.";
+  const img=form.querySelector(".safety-photo-preview");
+  if(form.dataset.photoPreviewUrl)URL.revokeObjectURL(form.dataset.photoPreviewUrl);
+  const url=URL.createObjectURL(selected);form.dataset.photoPreviewUrl=url;
+  if(img){img.src=url;img.hidden=false;}
+  return;
+ }
  if(t.dataset.change!=="role")return;
  if(!["operator","director"].includes(s.profile?.role)){toast("Only Operators and Directors can assign roles.",true);render();return;}
  if(!s.pinConfigured){toast("Create your 6-digit leadership PIN in Leadership Settings first.",true);s.screen="settings";render();return;}
@@ -637,7 +720,10 @@ document.addEventListener("submit",async ev=>{
   }
   if(kind==="checklist"){await saveChecklist(x);}
   if(kind==="temperature"){await saveTemperature(x);}
-  if(kind==="safety-answer"){await saveFoodSafety(x.item_key,x.result);}
+  if(kind==="safety-answer"){
+    const file=[...f.querySelectorAll(".safety-photo-input")].map(input=>input.files?.[0]).find(Boolean)||null;
+    await saveFoodSafety(x.item_key,x.result,file);
+   }
  }catch(e){err(e);}finally{if(submit&&submit.isConnected)submit.disabled=false;}
 });
 async function initUser(){const {data,error}=await sb.auth.getUser();if(error&&error.message!=="Auth session missing!"){console.warn(error);}s.user=data?.user||null;await sync();}
