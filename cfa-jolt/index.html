@@ -281,6 +281,47 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
  .safety-evidence-form .safety-answer-line{width:100%}
 }
 
+
+/* Food safety insights — compact leadership reporting, tablet-first task tracking. */
+.spark-insight-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:18px}
+.spark-insight-stats .card{min-width:0}
+.spark-insight-stats .card h2{margin:11px 0 5px;font-size:29px}
+.spark-insight-stats .card p{margin:0}
+.spark-dashboard-alert{margin-bottom:18px;border-left:4px solid #9e0a23}
+.spark-report-preview{margin-bottom:18px}
+.spark-report-text{white-space:pre-wrap;word-break:break-word;background:#f4f6f8;border:1px solid #e0e3e6;border-radius:12px;color:#35404c;padding:17px;margin:18px 0 0;font:13px/1.65 system-ui,-apple-system,sans-serif}
+.spark-issue-row,.spark-task-row{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:16px 0;border-bottom:1px solid #e8e5e7}
+.spark-issue-row:last-child,.spark-task-row:last-child{border-bottom:0}
+.spark-issue-main{min-width:0;flex:1}
+.spark-issue-main .muted{margin-top:8px}
+.spark-task-row>div:first-child{flex:1;min-width:0}
+.spark-task-row .muted{margin-top:7px}
+.spark-task-actions{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+.spark-action-editor{margin:18px 0;border-top:4px solid #9e0a23}
+.spark-action-editor .field{margin-bottom:14px}
+.spark-action-editor .field input,.spark-action-editor .field select,.spark-action-editor .field textarea{width:100%}
+.spark-limit-panel{margin:18px 0}
+.spark-limit-panel>summary{cursor:pointer;padding:6px 0}
+.spark-limit-grid{margin-top:14px}
+.spark-limit-row{display:flex;align-items:center;justify-content:space-between;gap:15px;padding:13px 0;border-bottom:1px solid #ece9eb}
+.spark-limit-row>strong{font-size:13px;max-width:420px}
+.spark-limit-controls{display:flex;align-items:end;gap:8px}
+.spark-limit-controls label{display:flex;flex-direction:column;gap:6px;font-size:12px;color:#4c5965}
+.spark-limit-controls input{max-width:100px;min-height:41px}
+@media(max-width:1080px){.spark-insight-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:780px){
+ .spark-issue-row,.spark-task-row,.spark-limit-row{align-items:stretch;flex-direction:column}
+ .spark-task-actions{justify-content:flex-start}
+ .spark-limit-controls{flex-wrap:wrap}
+}
+@media(max-width:460px){
+ .spark-insight-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .spark-insight-stats .card{padding:12px}
+ .spark-insight-stats .card h2{font-size:23px}
+ .spark-report-preview .row .btn{width:100%}
+ .spark-limit-controls input{max-width:114px;font-size:16px}
+}
+
 </style></head><body><div id="app"></div><div id="toast-root"></div>
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0?bundle";
@@ -397,9 +438,11 @@ function dashboardHtml(){
  const active=s.checklists.filter(x=>x.active&&dueToday(x)),allItems=active.flatMap(ct),done=allItems.filter(i=>completion(i)).length,rate=allItems.length?Math.round(done/allItems.length*100):0;
  const outstanding=allItems.length-done;
  const stats=[["Task completion",rate+"%","◉","Scheduled for today"],["Tasks completed",String(done),"✓","This reporting period"],["Open tasks",String(outstanding),"☷","Remaining checklist items"],["Temperature entries",String(s.temps.filter(t=>dateInLA(new Date(t.recorded_at))===today()).length),"♨","Recorded today"]];
+ const recurringIssues=issueAnalytics().filter(i=>i.recurring),openFollowUps=s.correctiveActions.filter(a=>a.status!=="verified");
  const recent=s.temps.slice(0,5).map(t=>'<div class="list-row"><div class="row between"><div><strong>'+esc(t.item_name)+'</strong><div class="muted small">'+esc(t.area)+' · '+fmt(t.recorded_at)+'</div></div><span class="pill dim">'+esc(t.temperature_f)+'°F</span></div></div>').join("");
  return heading("Good "+(new Date().getHours()<12?"morning":new Date().getHours()<17?"afternoon":"evening")+".","Here is your restaurant operations overview for "+new Date().toLocaleDateString("en-US",{timeZone:"America/Los_Angeles",weekday:"long",month:"long",day:"numeric"})+".",manage()?'<button class="btn" data-action="edit" data-id="new">+ New checklist</button>':'')+
  '<div class="stat-grid">'+stats.map(a=>'<div class="card"><div class="row between"><span class="stat-label">'+a[0]+'</span><div class="stat-icon">'+a[2]+'</div></div><div class="stat-num">'+a[1]+'</div><span class="muted small">'+a[3]+'</span></div>').join("")+'</div>'+
+ '<div class="card spark-dashboard-alert"><div class="row between wrap"><div><h2 style="margin:0">Food Safety Insights</h2><p class="muted small" style="margin:8px 0 0">'+recurringIssues.length+' recurring issue(s) · '+openFollowUps.length+' corrective task(s) awaiting verification · Trigger: 2 failures in 7 days</p></div><button class="btn secondary sm" data-action="nav" data-id="insights">View Insights & Actions →</button></div></div>'+
  '<div class="two-cols"><section class="card"><div class="card-title"><h2 style="margin:0">Today’s checklist progress</h2><button class="btn linklike sm" data-action="nav" data-id="checklists">View all →</button></div>'+(active.length?active.slice(0,8).map(c=>'<div class="chart-line"><button type="button" class="dashboard-checklist-action" data-action="detail" data-id="'+c.id+'" aria-label="Open checklist: '+esc(c.title)+'"><span class="progress-info"><strong>'+esc(c.title)+'</strong><span class="muted">'+completedCount(c)+' / '+ct(c).length+'<span class="dashboard-row-chevron" aria-hidden="true">›</span></span></span><span class="progress-track"><span class="progress-fill" style="width:'+percentage(c)+'%"></span></span></button></div>').join(""):empty("No checklists yet","Create your first opening, closing, or daily checklist.",manage()?'<button class="btn" data-action="edit" data-id="new">Create a checklist</button>':''))+'</section><section class="card"><div class="card-title"><h2 style="margin:0">Latest food safety logs</h2><button class="btn linklike sm" data-action="nav" data-id="temperatures">View all →</button></div>'+(recent||'<p class="muted">No temperature readings recorded yet.</p>')+'<div class="box-note" style="margin-top:20px">Temperature target limits should always follow your restaurant\'s approved food safety procedures.</div></section></div>';
 }
 function checklistsHtml(){
@@ -808,6 +851,16 @@ document.addEventListener("click",async ev=>{
  if(a==="edit"){s.editor=id;render();}
  if(a==="tempnew"){s.tempModal=true;render();}
  if(a==="safetytab"){s.safetyTab=id==="logs"?"logs":"checklist";render();}
+ if(a==="newaction"){
+  if(!manage()){toast("Only leadership can create corrective actions.",true);return;}
+  const issue=issueAnalytics().find(x=>x.key===b.dataset.key);
+  if(!issue)return;
+  s.actionDraft=issue;s.screen="insights";render();
+  document.getElementById("spark-action-editor")?.scrollIntoView({behavior:"smooth",block:"start"});
+ }
+ if(a==="cancelaction"){s.actionDraft=null;render();}
+ if(a==="taskprogress"||a==="taskverify"){try{await updateCorrectiveAction(id,a==="taskverify");}catch(e){err(e);}}
+ if(a==="copysummary"){try{await copySummary(b.dataset.type==="email");}catch(e){err(e);}}
  if(a==="safetychoice"){try{await saveFoodSafety(b.dataset.key,b.dataset.value);}catch(e){err(e);}}
  if(a==="safetyphoto"){
   b.disabled=true;
@@ -880,6 +933,8 @@ document.addEventListener("submit",async ev=>{
   }
   if(kind==="checklist"){await saveChecklist(x);}
   if(kind==="temperature"){await saveTemperature(x);}
+  if(kind==="corrective-action"){await createCorrectiveAction(x);}
+  if(kind==="safety-limit"){await saveSafetyLimit(x);}
   if(kind==="safety-answer"){
     const file=[...f.querySelectorAll(".safety-photo-input")].map(input=>input.files?.[0]).find(Boolean)||null;
     await saveFoodSafety(x.item_key,x.result,file);
