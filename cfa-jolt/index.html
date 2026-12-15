@@ -287,7 +287,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0?bundle
 const SUPABASE_URL="https://bmkrfeasbwtezczbhqhi.supabase.co";
 const SUPABASE_KEY="sb_publishable_n9cFcgIDR9jn6vR84J5-ug_4fTQzPvD";
 const sb=createClient(SUPABASE_URL,SUPABASE_KEY);
-const s={user:null,profile:null,checklists:[],items:[],completions:[],temps:[],people:[],screen:"dashboard",filter:"All",scheduleView:"today",selected:null,editor:null,authMode:"login",tempModal:false,pinConfigured:false,busy:false,safetyTab:"checklist",safetyResults:[]};
+const s={user:null,profile:null,checklists:[],items:[],completions:[],temps:[],people:[],screen:"dashboard",filter:"All",scheduleView:"today",selected:null,editor:null,authMode:"login",tempModal:false,pinConfigured:false,busy:false,safetyTab:"checklist",safetyResults:[],safetyHistory:[],tempHistory:[],safetyLimits:[],correctiveActions:[],actionDraft:null,insightsLimitEditor:null};
 const app=document.getElementById("app");
 
 const isStandalone=()=>window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;
@@ -360,10 +360,14 @@ async function sync(){
     sb.from("task_completions").select("*").gte("service_date",weekStart(today())),
     sb.from("temperature_logs").select("*").order("recorded_at",{ascending:false}).limit(150),
     sb.from("food_safety_results").select("*").eq("service_date",today()).limit(150),
+    sb.from("food_safety_results").select("*").gte("service_date",daysAgoISO(6)).order("service_date",{ascending:false}).limit(2000),
+    sb.from("temperature_logs").select("*").gte("recorded_at",daysAgoISO(7)+"T00:00:00Z").order("recorded_at",{ascending:false}).limit(2000),
+    sb.from("spark_safety_limits").select("*").limit(200),
+    sb.from("spark_corrective_actions").select("*").order("created_at",{ascending:false}).limit(500),
     manage()?sb.from("profiles").select("*").order("joined_at",{ascending:false}):Promise.resolve({data:[],error:null})
    ]);
    for(const x of res)if(x.error)throw x.error;
-   [s.checklists,s.items,s.completions,s.temps,s.safetyResults,s.people]=res.map(x=>x.data||[]);
+   [s.checklists,s.items,s.completions,s.temps,s.safetyResults,s.safetyHistory,s.tempHistory,s.safetyLimits,s.correctiveActions,s.people]=res.map(x=>x.data||[]);
   }
   render();
  }catch(e){err(e);render();}
@@ -372,7 +376,7 @@ function render(){
  if(!s.user){renderAuth();return;}
  if(!s.profile){app.innerHTML='<div class="auth-right" style="height:100vh"><p class="muted">Setting up your profile...</p></div>';return;}
  if(!staff()){renderPending();return;}
- const navs=[["dashboard","◫","Dashboard","Home"],["checklists","☑","Checklists","Tasks"],["temperatures","♨","Temperature Logs","Temps"],["team","♙","Team Members","Team"],["settings","⚙","Leadership Settings","Settings"]];
+ const navs=[["dashboard","◫","Dashboard","Home"],["checklists","☑","Checklists","Tasks"],["temperatures","♨","Temperature Logs","Temps"],["insights","◈","Insights & Actions","Insights"],["team","♙","Team Members","Team"],["settings","⚙","Leadership Settings","Settings"]];
  const menu=navs.filter(n=>(n[0]!=="team"||manage())&&(n[0]!=="settings"||["operator","director"].includes(s.profile.role))).map(n=>'<button class="nav '+(s.screen===n[0]?'active':'')+'" data-action="nav" data-id="'+n[0]+'" title="'+esc(n[2])+'" aria-label="'+esc(n[2])+'"><span class="sym" aria-hidden="true">'+n[1]+'</span><span class="nav-label">'+n[2]+'</span><span class="nav-short">'+n[3]+'</span></button>').join("");
  const name=s.profile.full_name||s.user.email.split("@")[0];
  app.innerHTML='<div class="app"><aside class="side"><div class="logo"><div class="logo-symbol">✓</div><span class="logo-label">CFA <span style="color:#c4d6e1">Spark</span></span></div><div class="side-section">Workspace</div><nav>'+menu+'</nav><div class="side-bottom"><div style="font-weight:800">'+esc(name)+'</div><div style="color:#facbd5;font-size:12px">'+esc(roleLabel(s.profile.role))+'</div></div></aside><main class="main"><div class="top"><div><div style="font-weight:800;color:#9e0a23">CFA East Cartmill</div><div class="muted small">Restaurant operations workspace</div></div><div class="row"><span class="pill dim">'+esc(roleLabel(s.profile.role))+'</span>'+(!isStandalone()?'<button class="btn secondary sm" data-action="install">⇩ Install app</button>':'')+'<button class="btn secondary sm" data-action="signout">Sign out</button></div></div><div class="content">'+screenHtml()+'</div></main></div>'+modalHtml();
@@ -384,7 +388,7 @@ function renderAuth(){
 function renderPending(){
  app.innerHTML='<div class="auth-bg"><section class="auth-left"><div class="logo"><div class="logo-symbol">✓</div><span>CFA Spark</span></div><div><h1>Ready for the next shift.</h1><p style="color:#ffdbe4">Simple tools for a better restaurant day.</p></div><span>Secure staff access</span></section><section class="auth-right"><div class="auth-panel"><div class="eyebrow">Account created</div><h2>Welcome, '+esc(s.profile.full_name||"team member")+'</h2><p class="muted">Your account is waiting for approval from a Director. Please ask your restaurant Director to assign your access level.</p><div class="box-note">Director is the highest access level in CFA Spark. New accounts remain restricted until approved.</div><div class="divider"></div><div class="row between"><button class="btn secondary" data-action="refresh">Check approval</button><button class="btn secondary" data-action="signout">Sign out</button></div></div></section></div>';
 }
-function screenHtml(){if(s.screen==="checklists")return checklistsHtml();if(s.screen==="temperatures")return temperaturesHtml();if(s.screen==="team")return teamHtml();if(s.screen==="settings")return settingsHtml();if(s.screen==="detail")return detailHtml();return dashboardHtml();}
+function screenHtml(){if(s.screen==="insights")return insightsHtml();if(s.screen==="checklists")return checklistsHtml();if(s.screen==="temperatures")return temperaturesHtml();if(s.screen==="team")return teamHtml();if(s.screen==="settings")return settingsHtml();if(s.screen==="detail")return detailHtml();return dashboardHtml();}
 function heading(title,sub,button){return '<div class="section-head"><div><div class="eyebrow">CFA Spark · Operations</div><h1>'+title+'</h1><p class="muted">'+sub+'</p></div>'+(button||"")+'</div>';}
 function progressBar(p){return '<div class="progress-track"><div class="progress-fill" style="width:'+p+'%"></div></div>';}
 function empty(title,body,action){return '<div class="empty"><div class="empty-icon">☑</div><h2>'+title+'</h2><p class="muted">'+body+'</p>'+(action||'')+'</div>';}
