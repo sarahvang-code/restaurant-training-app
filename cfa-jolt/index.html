@@ -225,13 +225,48 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .btn.danger:hover{background:#fce0e7;color:#87051e}
 .btn.danger:focus-visible{outline:3px solid #a20a28;outline-offset:2px}
 @media(max-width:650px){.checklist-editor-actions{flex-wrap:wrap}.checklist-editor-actions .btn{flex:1 1 auto}.checklist-editor-actions .btn.danger{flex:1 1 100%;order:3}}
+
+/* Daily Food Safety Inspection: usable on restaurant iPads and phones. */
+.safety-wrap{max-width:1050px}
+.safety-tabs{margin-top:-4px;margin-bottom:18px}
+.safety-summary{border-top:4px solid #9e0a23}
+.safety-section{margin:18px 0;padding:0;overflow:hidden}
+.safety-section-title{padding:18px 22px 15px;border-bottom:1px solid var(--line);background:#f9f8fa}
+.safety-section-title h3{margin:0;font-size:19px}
+.safety-check{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,.65fr);gap:18px;align-items:center;padding:17px 22px;border-bottom:1px solid var(--line)}
+.safety-check:last-child{border-bottom:0}
+.safety-check.recorded{background:#fbfcfd}
+.safety-prompt{display:flex;gap:13px;align-items:flex-start;min-width:0}
+.safety-prompt-body{flex:1;min-width:0}
+.safety-question{font-size:14px;line-height:1.5;font-weight:650;overflow-wrap:anywhere}
+.safety-checkmark{display:grid;place-items:center;flex:none;width:23px;height:23px;border-radius:50%;color:#9e0a23;font-size:17px}
+.safety-check.recorded .safety-checkmark{background:#e8f4eb;color:#277650;font-size:13px}
+.safety-by{margin-top:7px;line-height:1.5}
+.safety-options{display:flex;gap:7px;justify-content:flex-end;flex-wrap:wrap}
+.safety-choice{padding:10px 12px;min-height:44px;border:1px solid #ded4d7;background:#fff;color:#4c5965;border-radius:10px;touch-action:manipulation;font-size:12px;font-weight:750}
+.safety-choice.chosen{background:#e7f0f5;border-color:#4c5965;color:#344753}
+.safety-choice.chosen.issue{background:#fff1f3;border-color:#ac2137;color:#a20a28}
+.safety-choice:focus-visible{outline:3px solid #9e0a23;outline-offset:2px}
+.safety-answer-form{display:flex;align-items:center;gap:9px;min-width:0}
+.safety-answer-form input{flex:1;min-width:0;min-height:44px;padding:9px 11px;border:1px solid #ddd4d8;border-radius:10px;font-size:14px}
+.safety-answer-form button{flex:none}
+@media(max-width:840px){
+ .safety-check{grid-template-columns:1fr;gap:10px;padding:16px 17px}
+ .safety-options{justify-content:flex-start}
+ .safety-section-title{padding:16px 17px}
+}
+@media(max-width:650px){
+ .safety-answer-form input{font-size:16px}
+ .safety-tabs button{min-height:47px}
+}
+
 </style></head><body><div id="app"></div><div id="toast-root"></div>
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.57.0?bundle";
 const SUPABASE_URL="https://bmkrfeasbwtezczbhqhi.supabase.co";
 const SUPABASE_KEY="sb_publishable_n9cFcgIDR9jn6vR84J5-ug_4fTQzPvD";
 const sb=createClient(SUPABASE_URL,SUPABASE_KEY);
-const s={user:null,profile:null,checklists:[],items:[],completions:[],temps:[],people:[],screen:"dashboard",filter:"All",scheduleView:"today",selected:null,editor:null,authMode:"login",tempModal:false,pinConfigured:false,busy:false};
+const s={user:null,profile:null,checklists:[],items:[],completions:[],temps:[],people:[],screen:"dashboard",filter:"All",scheduleView:"today",selected:null,editor:null,authMode:"login",tempModal:false,pinConfigured:false,busy:false,safetyTab:"checklist",safetyResults:[]};
 const app=document.getElementById("app");
 
 const isStandalone=()=>window.matchMedia("(display-mode: standalone)").matches||window.navigator.standalone===true;
@@ -303,10 +338,11 @@ async function sync(){
     sb.from("checklist_items").select("*").order("position",{ascending:true}),
     sb.from("task_completions").select("*").gte("service_date",weekStart(today())),
     sb.from("temperature_logs").select("*").order("recorded_at",{ascending:false}).limit(150),
+    sb.from("food_safety_results").select("*").eq("service_date",today()).limit(150),
     manage()?sb.from("profiles").select("*").order("joined_at",{ascending:false}):Promise.resolve({data:[],error:null})
    ]);
    for(const x of res)if(x.error)throw x.error;
-   [s.checklists,s.items,s.completions,s.temps,s.people]=res.map(x=>x.data||[]);
+   [s.checklists,s.items,s.completions,s.temps,s.safetyResults,s.people]=res.map(x=>x.data||[]);
   }
   render();
  }catch(e){err(e);render();}
@@ -356,13 +392,146 @@ function detailHtml(){
  '<div class="card" style="max-width:950px"><div class="check-meta" style="margin-bottom:15px"><span class="pill">'+esc(c.category)+'</span><span class="pill dim">'+esc(c.shift)+'</span><span class="pill navy">'+esc(scheduleName(c))+'</span>'+(c.active?'':'<span class="pill red">Archived</span>')+'</div><h1>'+esc(c.title)+'</h1><p class="muted">'+esc(c.description||"Check off each task as it is completed.")+'</p><div style="margin:24px 0"><div class="progress-info"><strong>'+n+' of '+its.length+' completed</strong><strong>'+percentage(c)+'%</strong></div>'+progressBar(percentage(c))+'</div><div class="divider"></div>'+
  (its.length?its.map(i=>{const r=completion(i);const canUndo=r&&(manage()||r.completed_by===s.user.id);return '<div class="item '+(r?"done":"")+'"><button class="tick '+(r?"done":"")+'" data-action="toggle" data-id="'+i.id+'" '+((r&&!canUndo)||!dueToday(c)||!c.active?"disabled title=\"Can only complete on scheduled day\"":"")+'>'+(r?"✓":"")+'</button><div style="flex:1"><div class="item-name">'+esc(i.label)+'</div>'+(r?'<span class="muted tiny">Completed '+fmt(r.completed_at)+' · '+esc(s.people.find(x=>x.id===r.completed_by)?.full_name||"team member")+'</span>':'<span class="muted tiny">Not completed yet</span>')+'</div></div>';}).join(""):'<p class="muted">No tasks in this checklist. Edit to add items.</p>')+'</div>';
 }
+
+/* The user's Food Safety reference sheet, adapted as an interactive daily inspection.
+   Reference thresholds in question wording are prompts only; confirm local approved policy. */
+const FOOD_SAFETY_SECTIONS=[
+ ["Restrooms",[
+ ["yesno","Does the women's restroom have soap and paper towels?"],
+ ["number","Does the women's restroom sink reach 100 degrees in 60 seconds? (input temp)"],
+ ["yesno","Does the men's restroom have soap and paper towels?"],
+ ["number","Does the men's restroom sink reach 100 degrees in 60 seconds? (input temp)"]
+ ]],
+ ["Front Counter",[
+ ["yesno","Does front counter sink have paper towels and hand soap?"],
+ ["number","Does front counter sink reach 100 degrees in 60 seconds? (input temp)"],
+ ["yesno","Do prep trays in FOH Low Boys have a date label and are within holding times? (If not discard)"],
+ ["number","Temp of open bulk milk? (Reference sheet says under 40°F)"],
+ ["yesno","Shake base tubes are cut at a 45 degree angle and only 1–2 inches in length"],
+ ["yesno","Are shake spinners clean and sanitized every 4 hours? (Check underneath spinners)"],
+ ["yesno","Are front of house gaskets clean and free from tears?"],
+ ["yesno","Does drive-thru sink have paper towels and hand soap?"],
+ ["number","Does drive-thru sink reach 100 degrees in 60 seconds? (input temp)"],
+ ["yesno","Has Front of House ice machine been cleaned today? (Check cleaning sheet)"],
+ ["yesno","Are ice buckets in good condition? (No chips or cracks)"],
+ ["yesno","Is the sugar scoop handle stored correctly? (Handle cannot touch product)"]
+ ]],
+ ["Dish Area",[
+ ["yesno","Does the dish area hand sink have soap, paper towels and trashcan?"],
+ ["number","Does the dish area hand sink reach 100 degrees in 90 seconds? (input temp)"],
+ ["yesno","Are all the dishes stored on the drying rack clean and free of food debris?"],
+ ["text","Test 4 compartment sink sanitizer. (Reference asks for photo of strip with bottle; enter reading/notes here)"],
+ ["date","When do Quat Sanitizer Strips expire? (White bottle, orange writing)"],
+ ["date","When do Chlorine Sanitizer Strips expire? (White bottle, green writing)"]
+ ]],
+ ["Prep",[
+ ["text","Test produce wash. Did test strips measure correctly? (Reference asks for a photo of strip beside test-strip case; enter result)"],
+ ["date","When do the produce test strips expire?"],
+ ["yesno","Are all prep trays under prep within their expiration date? (Discard if not)"],
+ ["number","What is the temp of grilled chicken in the prep table?"],
+ ["number","Temp of the shredded cheese in the prep table?"],
+ ["number","Temp of the spicy grilled in the prep table?"],
+ ["yesno","Are all items under prep table within their expiration date? (Discard if no)"],
+ ["yesno","Are all the scoops and egg slicer handles not touching product?"],
+ ["yesno","Are all items on the cool down rack dated and labeled properly?"]
+ ]],
+ ["Kitchen",[
+ ["yesno","Are all open items under primary and secondary low boys labeled and within their expiration?"],
+ ["yesno","Does Primary Hand Sink have soap, paper towels and trash can?"],
+ ["number","What is the temp of primary hand sink?"],
+ ["number","What is the temp of lettuce on primary? (If breakfast put zero)"],
+ ["number","Temp of American Cheese?"],
+ ["number","Temp of Pepper Jack Cheese?"],
+ ["number","Temp of Colby Jack Cheese?"]
+ ]],
+ ["Raw Area",[
+ ["yesno","Is the filet roller clean?"],
+ ["yesno","Are the freezer floors clean? (No ice build up)"],
+ ["yesno","Is all the chicken in the thaw cabinets still within expiration date?"],
+ ["yesno","Is the breader wearing a yellow apron and yellow gloves?"]
+ ]],
+ ["Walk-in Freezer",[
+ ["yesno","Are all the items off the floor in the walk-in cooler? (As labeled in the reference sheet)"]
+ ]],
+ ["Walk-in Cooler",[
+ ["yesno","Do all the prep trays in the walk-in cooler have a current expiration label? (If no discard)"],
+ ["yesno","Is all the cool down chicken in the walk-in within expiration date? (If no discard)"],
+ ["yesno","Are the walk-in cooler shelves clean of debris?"]
+ ]],
+ ["Random",[
+ ["yesno","Are bodily fluid kits stocked?"],
+ ["yesno","Is everything off the floor from truck?"]
+ ]]
+];
+const FOOD_SAFETY_ITEMS=FOOD_SAFETY_SECTIONS.flatMap(([section,items],sectionIndex)=>items.map(([type,prompt],itemIndex)=>({key:"fs-"+(sectionIndex+1)+"-"+(itemIndex+1),section,type,prompt})));
+const safetyToday=()=>s.safetyResults.filter(x=>x.service_date===today());
+function safetyItemMarkup(item){
+ const saved=safetyToday().find(x=>x.item_key===item.key);
+ const result=saved?.result||"";
+ const label=item.prompt;
+ const status=result==="No"||result==="Not Provided"?"needs-attention":"";
+ const completed=saved?'<div class="muted tiny safety-by">'+(status?'<strong style="color:#a20a28">Needs attention · </strong>':'')+'Recorded '+fmt(saved.completed_at)+' by '+esc(s.people.find(p=>p.id===saved.completed_by)?.full_name|| (saved.completed_by===s.user.id?s.profile.full_name:"Team member")||"Team member")+'</div>':'';
+ let controls="";
+ if(item.type==="yesno"){
+  controls='<div class="safety-options" role="group" aria-label="'+esc(label)+'">'+
+   ["Yes","No","Not Provided"].map(value=>'<button type="button" class="safety-choice '+(result===value?"chosen":"")+' '+((value==="No"||value==="Not Provided")&&result===value?"issue":"")+'" data-action="safetychoice" data-key="'+item.key+'" data-value="'+value+'" aria-pressed="'+(result===value)+'">'+value+'</button>').join("")+'</div>';
+ }else{
+   const isNumber=item.type==="number",isDate=item.type==="date";
+   const inputType=isNumber?"number":isDate?"date":"text";
+   const val=(isNumber&&result.endsWith("°F"))?result.slice(0,-2):result;
+   const placeholder=isNumber?"Temperature in °F":isDate?"Select date":"Enter result or reading";
+   controls='<form class="safety-answer-form" data-form="safety-answer"><input type="hidden" name="item_key" value="'+item.key+'"><input name="result" aria-label="'+esc(label)+'" type="'+inputType+'" '+(isNumber?'inputmode="decimal" min="-100" max="400" step="0.1" ':'')+'value="'+esc(val)+'" placeholder="'+placeholder+'" required maxlength="500"><button type="submit" class="btn sm">Save</button></form>';
+ }
+ return '<article class="safety-check '+(saved?"recorded":"")+'" id="safety-'+item.key+'"><div class="safety-prompt"><span class="safety-checkmark" aria-hidden="true">'+(saved?"✓":"○")+'</span><div class="safety-prompt-body"><div class="safety-question">'+esc(label)+'</div>'+completed+'</div></div>'+controls+'</article>';
+}
+function foodSafetyHtml(){
+ const rows=safetyToday();
+ const done=FOOD_SAFETY_ITEMS.filter(x=>rows.some(r=>r.item_key===x.key)).length;
+ const attention=rows.filter(r=>r.result==="No"||r.result==="Not Provided").length;
+ const pct=Math.round(done/FOOD_SAFETY_ITEMS.length*100);
+ return '<section class="safety-wrap">'+
+ '<div class="card safety-summary"><div class="row between wrap"><div><h2 style="margin:0 0 7px">Opening Food Safety Inspection</h2><p class="muted small" style="margin:0">Today · '+esc(new Date().toLocaleDateString("en-US",{timeZone:"America/Los_Angeles",weekday:"long",month:"long",day:"numeric"}))+' · FOH & BOH</p></div><span class="pill '+(done===FOOD_SAFETY_ITEMS.length?"success":"navy")+'">'+done+' / '+FOOD_SAFETY_ITEMS.length+' answered</span></div><div style="margin-top:17px">'+progressBar(pct)+'</div><div class="muted small" style="margin-top:9px">'+(done===FOOD_SAFETY_ITEMS.length?"All prompts answered. Review any flagged results before closing the inspection.":(FOOD_SAFETY_ITEMS.length-done)+" prompts still awaiting a result.")+(attention?' · <strong style="color:#a20a28">'+attention+' flagged result(s)</strong>':'')+'</div></div>'+
+ '<div class="box-note" style="margin:16px 0">Adapted from your Food Safety reference sheet. Its example shows an opening window of 6:00–8:00 AM; confirm your store’s actual schedule and approved safety limits. Record real readings. Photo-evidence questions currently accept a written reading or note, not a photo upload. Answers save individually and show who recorded them.</div>'+
+ FOOD_SAFETY_SECTIONS.map(([section,items],i)=>{
+  const set=FOOD_SAFETY_ITEMS.filter(x=>x.section===section);
+  const complete=set.filter(x=>rows.some(r=>r.item_key===x.key)).length;
+  return '<section class="card safety-section" aria-label="'+esc(section)+'"><div class="row between wrap safety-section-title"><h3>'+esc(section)+'</h3><span class="pill dim">'+complete+' / '+set.length+'</span></div><div class="safety-items">'+set.map(safetyItemMarkup).join("")+'</div></section>';
+ }).join("")+'</section>';
+}
+async function saveFoodSafety(key,value){
+ const item=FOOD_SAFETY_ITEMS.find(x=>x.key===key);
+ if(!item||!staff())throw Error("Food Safety item is not available.");
+ let result=String(value||"").trim();
+ if(item.type==="number"){
+  const number=Number(result);
+  if(result===""||!Number.isFinite(number)||number< -100||number>400)throw Error("Enter an actual temperature in °F.");
+  result=String(number)+"°F";
+ }else if(item.type==="date"){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(result)||Number.isNaN(Date.parse(result)))throw Error("Choose a valid expiration date.");
+ }else if(item.type==="yesno"){
+  if(!["Yes","No","Not Provided"].includes(result))throw Error("Choose Yes, No, or Not Provided.");
+ }else if(result.length<1||result.length>500)throw Error("Enter a result of up to 500 characters.");
+ const old=safetyToday().find(x=>x.item_key===key);
+ const payload={service_date:today(),item_key:key,result,completed_at:new Date().toISOString(),completed_by:s.user.id};
+ const pos=window.scrollY;
+ let query;
+ if(old)query=sb.from("food_safety_results").update(payload).eq("id",old.id).select("id").single();
+ else query=sb.from("food_safety_results").insert(payload).select("id").single();
+ const {error}=await query;
+ if(error)throw error;
+ await sync();
+ requestAnimationFrame(()=>window.scrollTo({top:pos,behavior:"instant"}));
+}
+
 function temperaturesHtml(){
  const rows=s.temps.slice(0,70).map(t=>{
  const outside=(t.min_f!==null&&Number(t.temperature_f)<Number(t.min_f))||(t.max_f!==null&&Number(t.temperature_f)>Number(t.max_f));
  return '<tr><td><strong>'+esc(t.item_name)+'</strong><div class="muted small">'+esc(t.area)+'</div></td><td>'+esc(t.temperature_f)+'°F</td><td class="muted">'+(t.min_f===null?"—":esc(t.min_f))+' to '+(t.max_f===null?"—":esc(t.max_f))+'°F</td><td><span class="pill '+(outside?"red":"")+'">'+(outside?"Outside range":"Recorded")+'</span></td><td class="muted">'+fmt(t.recorded_at)+'</td><td class="muted">'+esc(t.corrective_action||"—")+'</td></tr>';}).join("");
- return heading("Temperature logs","Record food safety readings and corrective actions.",'<button class="btn" data-action="tempnew">+ Record temperature</button>')+
+ return heading("Food Safety & Temperature Logs","Daily inspections, temperatures, and corrective actions.",s.safetyTab==="logs"?'<button class="btn" data-action="tempnew">+ Record temperature</button>':'')+
+ '<div class="filter safety-tabs"><button class="'+(s.safetyTab!=="logs"?"active":"")+'" data-action="safetytab" data-id="checklist">Food Safety Checklist</button><button class="'+(s.safetyTab==="logs"?"active":"")+'" data-action="safetytab" data-id="logs">Temperature Logs</button></div>'+
+ (s.safetyTab!=="logs"?foodSafetyHtml():
  '<div class="box-note" style="margin-bottom:20px">Use only your location\'s approved food safety limits. Out-of-range readings require a documented corrective action. This tool is not a substitute for approved safety procedures.</div>'+
- '<div class="card table-wrap">'+(rows?'<table class="table"><thead><tr><th>Item / Area</th><th>Reading</th><th>Target range</th><th>Status</th><th>Recorded</th><th>Corrective action</th></tr></thead><tbody>'+rows+'</tbody></table>':empty("No readings yet","Start by recording a temperature and its approved safe range."))+'</div>';
+ '<div class="card table-wrap">'+(rows?'<table class="table"><thead><tr><th>Item / Area</th><th>Reading</th><th>Target range</th><th>Status</th><th>Recorded</th><th>Corrective action</th></tr></thead><tbody>'+rows+'</tbody></table>':empty("No readings yet","Start by recording a temperature and its approved safe range."))+'</div>');
 }
 function teamHtml(){
  if(!manage())return dashboardHtml();
@@ -415,6 +584,8 @@ document.addEventListener("click",async ev=>{
  if(a==="detail"){s.screen="detail";s.selected=id;render();window.scrollTo(0,0);}
  if(a==="edit"){s.editor=id;render();}
  if(a==="tempnew"){s.tempModal=true;render();}
+ if(a==="safetytab"){s.safetyTab=id==="logs"?"logs":"checklist";render();}
+ if(a==="safetychoice"){try{await saveFoodSafety(b.dataset.key,b.dataset.value);}catch(e){err(e);}}
  if(a==="close"||a==="backdrop"){s.editor=null;s.tempModal=false;render();}
  if(a==="toggle"){await toggleTask(id);}
  if(a==="archive"){await archiveChecklist(id);}
@@ -466,6 +637,7 @@ document.addEventListener("submit",async ev=>{
   }
   if(kind==="checklist"){await saveChecklist(x);}
   if(kind==="temperature"){await saveTemperature(x);}
+  if(kind==="safety-answer"){await saveFoodSafety(x.item_key,x.result);}
  }catch(e){err(e);}finally{if(submit&&submit.isConnected)submit.disabled=false;}
 });
 async function initUser(){const {data,error}=await sb.auth.getUser();if(error&&error.message!=="Auth session missing!"){console.warn(error);}s.user=data?.user||null;await sync();}
