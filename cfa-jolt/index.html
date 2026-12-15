@@ -300,8 +300,8 @@ async function promptInstall(){
 }
 
 const esc=v=>String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const roleLabel=r=>({"director":"Director","manager":"Manager","team_leader":"Team Leader","team_member":"Team Member","pending":"Pending Approval"}[r]||"Team Member");
-const manage=()=>["director","manager"].includes(s.profile?.role);
+const roleLabel=r=>({"operator":"Operator","director":"Director","manager":"Manager","team_leader":"Team Leader","team_member":"Team Member","pending":"Pending Approval"}[r]||"Team Member");
+const manage=()=>["operator","director","manager"].includes(s.profile?.role);
 const staff=()=>s.profile&&s.profile.role!=="pending";
 const fmt=d=>new Date(d).toLocaleString("en-US",{timeZone:"America/Los_Angeles",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
 function dateInLA(d){const p=new Intl.DateTimeFormat("en-US",{timeZone:"America/Los_Angeles",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(d);let o={};p.forEach(x=>o[x.type]=x.value);return o.year+"-"+o.month+"-"+o.day;}
@@ -327,7 +327,7 @@ async function sync(){
   if(p.error)throw p.error;
   s.profile=p.data;
   s.pinConfigured=false;
-  if(s.profile.role==="director"){
+  if(["operator","director"].includes(s.profile.role)){
    const ps=await sb.rpc("director_pin_status");
    if(ps.error)throw ps.error;
    s.pinConfigured=Boolean(ps.data);
@@ -351,8 +351,8 @@ function render(){
  if(!s.user){renderAuth();return;}
  if(!s.profile){app.innerHTML='<div class="auth-right" style="height:100vh"><p class="muted">Setting up your profile...</p></div>';return;}
  if(!staff()){renderPending();return;}
- const navs=[["dashboard","◫","Dashboard","Home"],["checklists","☑","Checklists","Tasks"],["temperatures","♨","Temperature Logs","Temps"],["team","♙","Team Members","Team"],["settings","⚙","Director Settings","Settings"]];
- const menu=navs.filter(n=>(n[0]!=="team"||manage())&&(n[0]!=="settings"||s.profile.role==="director")).map(n=>'<button class="nav '+(s.screen===n[0]?'active':'')+'" data-action="nav" data-id="'+n[0]+'" title="'+esc(n[2])+'" aria-label="'+esc(n[2])+'"><span class="sym" aria-hidden="true">'+n[1]+'</span><span class="nav-label">'+n[2]+'</span><span class="nav-short">'+n[3]+'</span></button>').join("");
+ const navs=[["dashboard","◫","Dashboard","Home"],["checklists","☑","Checklists","Tasks"],["temperatures","♨","Temperature Logs","Temps"],["team","♙","Team Members","Team"],["settings","⚙","Leadership Settings","Settings"]];
+ const menu=navs.filter(n=>(n[0]!=="team"||manage())&&(n[0]!=="settings"||["operator","director"].includes(s.profile.role))).map(n=>'<button class="nav '+(s.screen===n[0]?'active':'')+'" data-action="nav" data-id="'+n[0]+'" title="'+esc(n[2])+'" aria-label="'+esc(n[2])+'"><span class="sym" aria-hidden="true">'+n[1]+'</span><span class="nav-label">'+n[2]+'</span><span class="nav-short">'+n[3]+'</span></button>').join("");
  const name=s.profile.full_name||s.user.email.split("@")[0];
  app.innerHTML='<div class="app"><aside class="side"><div class="logo"><div class="logo-symbol">✓</div><span class="logo-label">CFA <span style="color:#c4d6e1">Spark</span></span></div><div class="side-section">Workspace</div><nav>'+menu+'</nav><div class="side-bottom"><div style="font-weight:800">'+esc(name)+'</div><div style="color:#facbd5;font-size:12px">'+esc(roleLabel(s.profile.role))+'</div></div></aside><main class="main"><div class="top"><div><div style="font-weight:800;color:#9e0a23">CFA East Cartmill</div><div class="muted small">Restaurant operations workspace</div></div><div class="row"><span class="pill dim">'+esc(roleLabel(s.profile.role))+'</span>'+(!isStandalone()?'<button class="btn secondary sm" data-action="install">⇩ Install app</button>':'')+'<button class="btn secondary sm" data-action="signout">Sign out</button></div></div><div class="content">'+screenHtml()+'</div></main></div>'+modalHtml();
 }
@@ -535,28 +535,28 @@ function temperaturesHtml(){
 }
 function teamHtml(){
  if(!manage())return dashboardHtml();
- const roles=["pending","team_member","team_leader","manager","director"];
+ const roles=["pending","team_member","team_leader","manager","director","operator"];
  const rows=s.people.map(p=>{
-  const editable=s.profile.role==="director";
+  const editable=["operator","director"].includes(s.profile.role);
   const opts=roles.map(r=>'<option value="'+r+'" '+(p.role===r?'selected':'')+'>'+esc(roleLabel(r))+'</option>').join("");
   return '<tr><td><strong>'+esc(p.full_name||"Unnamed team member")+'</strong><div class="muted small">'+esc(p.id===s.user.id?"You":"Team account")+'</div></td><td><span class="pill '+(p.role==="pending"?"navy":"dim")+'">'+esc(roleLabel(p.role))+'</span></td><td class="muted">'+new Date(p.joined_at).toLocaleDateString()+'</td><td>'+(editable?'<select style="max-width:190px" data-change="role" data-id="'+p.id+'">'+opts+'</select>':'<span class="muted">View only</span>')+'</td></tr>';
  }).join("");
- return heading("Team members","Approve new accounts and manage staff access.",s.profile.role==="director"?'<button class="btn secondary" data-action="nav" data-id="settings">⚙ Director Settings</button>':'')+
- '<div class="box-note" style="margin-bottom:20px">New accounts begin with Pending Approval. Only Directors can change a team member’s role, and role changes require your 6-digit Director PIN. Set yours in Director Settings first.</div>'+
+ return heading("Team members","Approve new accounts and manage staff access.",["operator","director"].includes(s.profile.role)?'<button class="btn secondary" data-action="nav" data-id="settings">⚙ Leadership Settings</button>':'')+
+ '<div class="box-note" style="margin-bottom:20px">New accounts begin with Pending Approval. Operators and Directors can approve new accounts and change roles using their personal 6-digit leadership PIN. To give Brett and Amber access, have each sign up with their own email address first, then select Operator for their accounts.</div>'+
  '<div class="card table-wrap">'+(rows?'<table class="table"><thead><tr><th>Team member</th><th>Access</th><th>Joined</th><th>Change role</th></tr></thead><tbody>'+rows+'</tbody></table>':empty("No team accounts","Ask teammates to create accounts first."))+'</div>';
 }
 function settingsHtml(){
- if(s.profile?.role!=="director")return dashboardHtml();
+ if(!["operator","director"].includes(s.profile?.role))return dashboardHtml();
  const hasPin=s.pinConfigured;
  const pinInput=(name,label,auto)=>'<div class="field"><label>'+label+'</label><input type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="'+auto+'" name="'+name+'" required placeholder="Enter 6 digits"></div>';
- return heading("Director Settings","Security and administrative access for the highest leadership level.","")+
- '<div class="card" style="max-width:680px"><div class="row between wrap" style="margin-bottom:18px"><div><h2 style="margin:0">Director security PIN</h2><p class="muted small" style="margin:8px 0 0">A personal, customizable 6-digit code.</p></div><span class="pill '+(hasPin?'success':'navy')+'">'+(hasPin?'✓ PIN configured':'Setup needed')+'</span></div>'+
- '<div class="box-note" style="margin-bottom:20px">Your Director PIN is separate from your login password. It is required to approve team members or change their access. Keep it private.</div>'+
+ return heading("Leadership Settings","Security and administrative access for Operators and Directors.","")+
+ '<div class="card" style="max-width:680px"><div class="row between wrap" style="margin-bottom:18px"><div><h2 style="margin:0">Leadership security PIN</h2><p class="muted small" style="margin:8px 0 0">A personal, customizable 6-digit code.</p></div><span class="pill '+(hasPin?'success':'navy')+'">'+(hasPin?'✓ PIN configured':'Setup needed')+'</span></div>'+
+ '<div class="box-note" style="margin-bottom:20px">Your leadership PIN is separate from your login password. It is required to approve team members or change their access. Keep it private.</div>'+
  '<form data-form="director-pin">'+(hasPin?pinInput("current_pin","Current 6-digit PIN","current-password"):'')+
  pinInput("new_pin","New 6-digit PIN","new-password")+pinInput("confirm_pin","Confirm new PIN","new-password")+
  '<p class="muted small">Avoid easy-to-guess codes such as 123456 or repeated digits.</p>'+
- '<div class="form-actions"><button class="btn" type="submit">'+(hasPin?'Change Director PIN':'Create Director PIN')+'</button></div></form></div>'+
- '<div class="card" style="max-width:680px;margin-top:18px"><h3>Leadership permissions</h3><p class="muted">Director is the highest role. No Operator role or Operator activation code exists in this app. Only Directors can assign staff permissions.</p><button class="btn secondary" data-action="nav" data-id="team">Manage team members →</button></div>';
+ '<div class="form-actions"><button class="btn" type="submit">'+(hasPin?'Change leadership PIN':'Create leadership PIN')+'</button></div></form></div>'+
+ '<div class="card" style="max-width:680px;margin-top:18px"><h3>Leadership permissions</h3><p class="muted">Operator is the highest role, above Director. Both have the same app permissions. Operator access requires a personal login and approval by an Operator or Director using their leadership PIN.</p><button class="btn secondary" data-action="nav" data-id="team">Manage team members →</button></div>';
 }
 function modalHtml(){
  if(s.editor!==null){
@@ -595,15 +595,15 @@ document.addEventListener("click",async ev=>{
 document.addEventListener("change",async ev=>{
  const t=ev.target;
  if(t.dataset.change!=="role")return;
- if(s.profile?.role!=="director"){toast("Only Directors can assign roles.",true);render();return;}
- if(!s.pinConfigured){toast("Create your 6-digit Director PIN in Director Settings first.",true);s.screen="settings";render();return;}
+ if(!["operator","director"].includes(s.profile?.role)){toast("Only Operators and Directors can assign roles.",true);render();return;}
+ if(!s.pinConfigured){toast("Create your 6-digit leadership PIN in Leadership Settings first.",true);s.screen="settings";render();return;}
  if(!confirm("Set this team member to "+roleLabel(t.value)+"?")){render();return;}
- const pin=window.prompt("Enter your 6-digit Director PIN to authorize the role change:");
+ const pin=window.prompt("Enter your 6-digit leadership PIN to authorize the role change:");
  if(pin===null){render();return;}
  if(!/^[0-9]{6}$/.test(pin)){toast("Enter exactly 6 digits.",true);render();return;}
  const {data,error}=await sb.rpc("set_team_member_role",{p_target:t.dataset.id,p_role:t.value,p_pin:pin});
  if(error){err(error);render();return;}
- const errors={unauthorized:"Only Directors can assign roles.",invalid_role:"Invalid role.",not_found:"Account not found.",last_director:"You cannot remove the last Director.",pin_not_set:"Set your Director PIN first.",incorrect_pin:"Incorrect Director PIN.",locked:"Too many incorrect PIN attempts. Try again in 15 minutes."};
+ const errors={unauthorized:"Only Operators and Directors can assign roles.",invalid_role:"Invalid role.",not_found:"Account not found.",last_director:"You cannot remove the last Director.",pin_not_set:"Set your leadership PIN first.",incorrect_pin:"Incorrect leadership PIN.",locked:"Too many incorrect PIN attempts. Try again in 15 minutes."};
  if(data!=="updated"){toast(errors[data]||"Could not change role.",true);render();return;}
  toast("Role updated.");await sync();
 });
@@ -624,15 +624,15 @@ document.addEventListener("submit",async ev=>{
    }
   }
   if(kind==="director-pin"){
-   if(s.profile?.role!=="director")throw new Error("Only Directors can set a PIN.");
+   if(!["operator","director"].includes(s.profile?.role))throw new Error("Only Operators and Directors can set a PIN.");
    if(!/^[0-9]{6}$/.test(x.new_pin))throw new Error("PIN must be exactly six digits.");
    if(x.new_pin!==x.confirm_pin)throw new Error("New PINs do not match.");
    if(s.pinConfigured&&!/^[0-9]{6}$/.test(x.current_pin||""))throw new Error("Enter your current six-digit PIN.");
    const {data,error}=await sb.rpc("change_director_pin",{p_new_pin:x.new_pin,p_current_pin:s.pinConfigured?x.current_pin:null});
    if(error)throw error;
-   const messages={unauthorized:"Only Directors can set a PIN.",invalid_pin_format:"PIN must be exactly six digits.",weak_pin:"Choose a less predictable six-digit PIN.",locked:"Too many incorrect attempts. Try again in 15 minutes.",incorrect_current_pin:"The current PIN is incorrect.",same_pin:"Choose a new PIN different from your existing PIN."};
+   const messages={unauthorized:"Only Operators and Directors can set a PIN.",invalid_pin_format:"PIN must be exactly six digits.",weak_pin:"Choose a less predictable six-digit PIN.",locked:"Too many incorrect attempts. Try again in 15 minutes.",incorrect_current_pin:"The current PIN is incorrect.",same_pin:"Choose a new PIN different from your existing PIN."};
    if(data!=="created"&&data!=="changed")throw new Error(messages[data]||"Unable to save PIN.");
-   toast(data==="created"?"Director PIN created.":"Director PIN changed.");
+   toast(data==="created"?"leadership PIN created.":"leadership PIN changed.");
    await sync();
   }
   if(kind==="checklist"){await saveChecklist(x);}
