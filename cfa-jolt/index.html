@@ -590,6 +590,162 @@ async function viewSafetyPhoto(key,container){
  container.querySelector("img").src=data.signedUrl;
  container.hidden=false;
 }
+
+function daysAgoISO(days){
+ const d=new Date(today()+"T12:00:00Z");
+ d.setUTCDate(d.getUTCDate()-days);
+ return d.toISOString().slice(0,10);
+}
+const isoTomorrow=()=>{const d=new Date(today()+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);};
+const safetyTempLimit=key=>s.safetyLimits.find(x=>x.item_key===key);
+const normalizedKey=x=>String(x||"").trim().toLowerCase().replace(/\s+/g," ");
+function foodSafetyIsFailure(item,record){
+ if(!record||!safetyIsComplete(item,record))return false;
+ if(item.type==="yesno")return record.result==="No";
+ if(item.type==="number"){
+  const limit=safetyTempLimit(item.key);
+  if(!limit)return false;
+  const value=Number(String(record.result).replace("°F",""));
+  if(!Number.isFinite(value))return false;
+  return (limit.min_f!==null&&value<Number(limit.min_f))||(limit.max_f!==null&&value>Number(limit.max_f));
+ }
+ return false; // Text/strip test results need explicit validation and are not guessed.
+}
+function issueAnalytics(){
+ const since=daysAgoISO(6);
+ const issues=new Map();
+ const record=(key,label,area,event)=>{
+  if(!issues.has(key))issues.set(key,{key,label,area,events:[]});
+  issues.get(key).events.push(event);
+ };
+ for(const row of s.safetyHistory){
+  if(row.service_date<since||row.service_date>today())continue;
+  const item=FOOD_SAFETY_ITEMS.find(x=>x.key===row.item_key);
+  if(!item||!foodSafetyIsFailure(item,row))continue;
+  record("check:"+item.key,item.prompt,item.section,{date:row.service_date,result:row.result,id:row.id});
+ }
+ for(const row of s.tempHistory){
+  const date=dateInLA(new Date(row.recorded_at));
+  if(date<since||date>today())continue;
+  const val=Number(row.temperature_f);
+  if(!Number.isFinite(val))continue;
+  const failed=(row.min_f!==null&&val<Number(row.min_f))||(row.max_f!==null&&val>Number(row.max_f));
+  if(!failed)continue;
+  const area=String(row.area||"").trim(),name=String(row.item_name||"").trim();
+  record("temp:"+normalizedKey(area)+":"+normalizedKey(name),name,area,{date,result:val+"°F",id:row.id});
+ }
+ return [...issues.values()].map(issue=>{
+  issue.events.sort((a,b)=>b.date.localeCompare(a.date));
+  issue.count=issue.events.length;
+  issue.recurring=issue.count>=2; // User-selected threshold: TWO failures within SEVEN days.
+  issue.activeActions=s.correctiveActions.filter(a=>a.source_key===issue.key&&a.status!=="verified");
+  return issue;
+ }).sort((a,b)=>Number(b.recurring)-Number(a.recurring)||b.count-a.count||b.events[0].date.localeCompare(a.events[0].date));
+}
+function todaySafetySummary(){
+ const completed=FOOD_SAFETY_ITEMS.filter(item=>safetyIsComplete(item,s.safetyResults.find(r=>r.item_key===item.key))).length;
+ const failures=FOOD_SAFETY_ITEMS.filter(item=>foodSafetyIsFailure(item,s.safetyResults.find(r=>r.item_key===item.key))).length;
+ const missing=s.safetyResults.filter(r=>r.result==="Not Provided").length;
+ const todayTemps=s.temps.filter(x=>dateInLA(new Date(x.recorded_at))===today());
+ const failedTemps=todayTemps.filter(x=>(x.min_f!==null&&Number(x.temperature_f)<Number(x.min_f))||(x.max_f!==null&&Number(x.temperature_f)>Number(x.max_f))).length;
+ return {completed,total:FOOD_SAFETY_ITEMS.length,failures:failures+failedTemps,missing,failedTemps};
+}
+function summaryText(forEmail=false){
+ const sum=todaySafetySummary(),issues=issueAnalytics(),recurring=issues.filter(x=>x.recurring),outstanding=s.correctiveActions.filter(x=>x.status!=="verified");
+ const todayIssues=issues.filter(x=>x.events.some(e=>e.date===today()));
+ const names=outstanding.slice(0,5).map(a=>"- "+a.source_area+" / "+a.source_label+" — "+(a.status==="in_progress"?"In progress":"Open")+", due "+a.due_date).join("\n");
+ const header="CFA Spark | East Cartmill | "+today()+"\nFood Safety "+sum.completed+"/"+sum.total+" answered"+(sum.completed===sum.total?" (complete)":" (IN PROGRESS)")+
+   "\nFlagged failures today: "+sum.failures+" | Missing/not provided: "+sum.missing;
+ const trend=recurring.length?recurring.slice(0,6).map(i=>"- "+i.area+" / "+i.label+" — "+i.count+" failures in 7 days"+(i.activeActions.length?" (action open)":" (follow-up needed)")).join("\n"):"No recurring failures (threshold: 2 in 7 days).";
+ const todayDetails=todayIssues.length?todayIssues.slice(0,6).map(i=>"- "+i.area+" / "+i.label+" — "+i.events.filter(e=>e.date===today()).map(e=>e.result).join(", ")).join("\n"):"No flagged failures today.";
+ return header+"\n\nTODAY'S ISSUES\n"+todayDetails+"\n\nRECURRING IMPROVEMENT AREAS\n"+trend+
+  "\n\nCORRECTIVE ACTIONS OPEN: "+outstanding.length+"\n"+(names||"None")+
+  "\n\n"+(forEmail?"Review recorded values and private photo evidence by signing in: ":"Full authenticated details: ")+"https://cfa-spark.onrender.com";
+}
+async function copySummary(forEmail){
+ const text=summaryText(forEmail);
+ if(navigator.clipboard?.writeText)await navigator.clipboard.writeText(text);
+ else {
+  const ta=document.createElement("textarea");ta.value=text;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();
+  const ok=document.execCommand("copy");ta.remove();if(!ok)throw Error("Clipboard unavailable. Please use a browser that allows copying.");
+ }
+ toast(forEmail?"Email report copied. Paste it into your email draft.":"Discord summary copied. Paste it into your Operator's channel.");
+}
+function insightsHtml(){
+ const sum=todaySafetySummary(),issues=issueAnalytics(),recurring=issues.filter(i=>i.recurring),outstanding=s.correctiveActions.filter(x=>x.status!=="verified");
+ const issueRows=issues.map(issue=>{
+  const actions=issue.activeActions,disabled=!manage()||actions.length>0;
+  return '<div class="spark-issue-row"><div class="spark-issue-main"><div class="row wrap" style="gap:8px"><strong>'+esc(issue.label)+'</strong><span class="pill '+(issue.recurring?"red":"dim")+'">'+issue.count+' failure'+(issue.count!==1?"s":"")+' in 7 days</span></div>'+
+  '<div class="muted small">'+esc(issue.area)+' · Latest: '+esc(issue.events[0].result)+' ('+esc(issue.events[0].date)+')'+(actions.length?' · Corrective task open':'')+'</div></div>'+
+  (manage()?'<button class="btn secondary sm" data-action="newaction" data-key="'+esc(issue.key)+'" '+(disabled?"disabled":"")+'>'+(actions.length?"Task assigned":"+ Create follow-up task")+'</button>':'')+'</div>';
+ }).join("");
+ const activeRows=outstanding.map(a=>'<div class="spark-task-row"><div><strong>'+esc(a.source_area)+' — '+esc(a.source_label)+'</strong><div class="muted small">'+esc(a.action_steps)+'</div><div class="muted small">Owner: '+esc(s.people.find(p=>p.id===a.assigned_to)?.full_name||"Unassigned")+' · Due: '+esc(a.due_date)+'</div></div><div class="spark-task-actions"><span class="pill '+(a.status==="in_progress"?"navy":"dim")+'">'+(a.status==="in_progress"?"In progress":"Open")+'</span>'+(manage()?'<button class="btn secondary sm" data-action="taskprogress" data-id="'+a.id+'">In progress</button><button class="btn secondary sm" data-action="taskverify" data-id="'+a.id+'">Verify</button>':'')+'</div></div>').join("");
+ const verified=s.correctiveActions.filter(a=>a.status==="verified").slice(0,10);
+ const date=today();
+ const draft=s.actionDraft;
+ const draftUi=(manage()&&draft)?'<div class="card spark-action-editor" id="spark-action-editor"><div class="row between wrap"><h3 style="margin:0">Create corrective-action task</h3><button type="button" class="btn secondary sm" data-action="cancelaction">✕</button></div><p class="muted small" style="margin:10px 0 16px">'+esc(draft.area)+' — '+esc(draft.label)+'</p>'+
+ '<form data-form="corrective-action"><div class="field"><label>Investigated root cause</label><select name="root_cause"><option value="undetermined">Not yet determined</option><option value="equipment">Equipment / refrigeration</option><option value="procedure">Handling / procedure</option><option value="training">Training needed</option><option value="other">Other</option></select></div>'+
+ '<div class="field"><label>Immediate action taken and follow-up steps</label><textarea name="action_steps" required minlength="5" maxlength="2500" rows="4" placeholder="Document what was done immediately, what to investigate, and how to prevent recurrence."></textarea></div>'+
+ '<div class="form-grid"><div class="field"><label>Assign follow-up to</label><select name="assigned_to" required><option value="">Select a team member</option>'+s.people.filter(p=>p.role!=="pending").map(p=>'<option value="'+p.id+'">'+esc(p.full_name||roleLabel(p.role))+' — '+esc(roleLabel(p.role))+'</option>').join("")+'</select></div>'+
+ '<div class="field"><label>Due date</label><input type="date" name="due_date" min="'+date+'" value="'+isoTomorrow()+'" required></div></div>'+
+ '<button type="submit" class="btn">Create assigned task</button></form></div>':'';
+ const limited=FOOD_SAFETY_ITEMS.filter(item=>item.type==="number");
+ const limitsRows=manage()?'<details class="card spark-limit-panel"><summary><strong>Approved temperature limits</strong> <span class="muted small">— configure before numeric readings are assessed</span></summary><p class="muted small">Only configured, leadership-approved limits are used for Food Safety temperature failure detection. This does not replace immediate food safety procedures.</p>'+
+ '<div class="spark-limit-grid">'+limited.map(i=>{
+  const lim=safetyTempLimit(i.key);
+  return '<form class="spark-limit-row" data-form="safety-limit"><input type="hidden" name="item_key" value="'+i.key+'"><strong>'+esc(i.section)+' — '+esc(i.prompt)+'</strong><div class="spark-limit-controls"><label>Min °F <input type="number" step="0.1" name="min_f" placeholder="None" value="'+esc(lim?.min_f??"")+'"></label><label>Max °F <input type="number" step="0.1" name="max_f" placeholder="None" value="'+esc(lim?.max_f??"")+'"></label><button type="submit" class="btn secondary sm">Save limit</button></div></form>';
+ }).join("")+'</div></details>':"";
+ return heading("Insights & Corrective Actions","Find patterns, assign improvements, and prepare leadership-ready reports.","")+
+ '<div class="spark-insight-stats"><div class="card"><div class="muted small">Today’s inspection</div><h2>'+sum.completed+' / '+sum.total+'</h2><p class="muted small">Questions answered</p></div><div class="card"><div class="muted small">Failures today</div><h2>'+sum.failures+'</h2><p class="muted small">Based on configured limits or No answers</p></div><div class="card"><div class="muted small">Recurring problems</div><h2>'+recurring.length+'</h2><p class="muted small">2 failures within 7 days</p></div><div class="card"><div class="muted small">Outstanding follow-ups</div><h2>'+outstanding.length+'</h2><p class="muted small">Assigned and awaiting verification</p></div></div>'+
+ '<div class="card spark-report-preview"><div class="row between wrap"><div><h2 style="margin:0">Operator summary</h2><p class="muted small" style="margin:8px 0 0">Brief, improvement-focused report · '+(sum.completed===sum.total?"Inspection answered":"Draft while inspection is in progress")+'</p></div><div class="row wrap"><button class="btn secondary sm" data-action="copysummary" data-type="discord">Copy Discord summary</button><button class="btn secondary sm" data-action="copysummary" data-type="email">Copy email report</button></div></div><pre class="spark-report-text">'+esc(summaryText(false))+'</pre><div class="box-note" style="margin-top:13px">Sending to Discord or email is not connected yet. Copy and paste this summary until the Operator provides the channel webhook and email recipients. Photo evidence stays private inside Spark.</div></div>'+
+ '<section class="card"><div class="row between wrap"><h2 style="margin:0">Food safety improvements</h2><span class="pill navy">Trigger: 2 in 7 days</span></div><p class="muted small">The same question or temperature-log item failing at least twice in the rolling 7-day period is marked recurring. The newest readings appear first.</p>'+
+ (issueRows||'<p class="muted">No failing inspection answers or out-of-range readings in the available seven-day history.</p>')+'</section>'+
+ draftUi+
+ '<section class="card"><div class="row between wrap"><h2 style="margin:0">Corrective-action tracker</h2><span class="pill dim">'+outstanding.length+' open</span></div><p class="muted small">Leadership owns task assignment and verification. A repeated problem does not close merely because a task was created.</p>'+(activeRows||'<p class="muted">No open follow-up tasks.</p>')+
+ (verified.length?'<details><summary class="muted small">Previously verified actions ('+verified.length+')</summary>'+verified.map(a=>'<div class="spark-task-row"><div><strong>'+esc(a.source_area)+' — '+esc(a.source_label)+'</strong><div class="muted small">Verified: '+esc(a.verification_notes||"No notes")+'</div></div><span class="pill success">Verified</span></div>').join("")+'</details>':"")+'</section>'+
+ limitsRows;
+}
+async function createCorrectiveAction(values){
+ if(!manage()||!s.actionDraft)throw Error("Only Managers, Directors and Operators can create follow-up tasks.");
+ const issue=s.actionDraft;
+ const assigned=values.assigned_to;
+ if(!s.people.some(p=>p.id===assigned&&p.role!=="pending"))throw Error("Select an approved team member.");
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(values.due_date)||values.due_date<today())throw Error("Choose a current or future due date.");
+ const steps=String(values.action_steps||"").trim();
+ if(steps.length<5||steps.length>2500)throw Error("Enter the immediate action and follow-up steps.");
+ const payload={source_key:issue.key,source_label:issue.label,source_area:issue.area,trigger_count:issue.count,root_cause:values.root_cause,action_steps:steps,assigned_to:assigned,due_date:values.due_date,created_by:s.user.id};
+ const {data,error}=await sb.from("spark_corrective_actions").insert(payload).select("id").single();
+ if(error)throw error;if(!data)throw Error("Follow-up task could not be created.");
+ s.actionDraft=null;toast("Corrective action assigned.");await sync();
+}
+async function saveSafetyLimit(x){
+ if(!manage())throw Error("Only leadership can configure food safety limits.");
+ const item=FOOD_SAFETY_ITEMS.find(i=>i.key===x.item_key&&i.type==="number");
+ if(!item)throw Error("Invalid temperature question.");
+ const min=x.min_f===""?null:Number(x.min_f),max=x.max_f===""?null:Number(x.max_f);
+ if((min===null&&max===null)||(min!==null&&(!Number.isFinite(min)||min< -100||min>400))||(max!==null&&(!Number.isFinite(max)||max< -100||max>400))||(min!==null&&max!==null&&min>max))throw Error("Enter at least one approved temperature limit. Minimum cannot exceed maximum.");
+ const payload={item_key:item.key,item_label:item.prompt,min_f:min,max_f:max,updated_by:s.user.id,updated_at:new Date().toISOString()};
+ const {error}=await sb.from("spark_safety_limits").upsert(payload,{onConflict:"item_key"});
+ if(error)throw error;toast("Approved temperature limit saved.");await sync();
+}
+async function updateCorrectiveAction(id,verify){
+ if(!manage())throw Error("Only leadership can update corrective actions.");
+ const old=s.correctiveActions.find(x=>x.id===id);
+ if(!old||old.status==="verified")throw Error("Task not found or already verified.");
+ let payload;
+ if(verify){
+  const notes=window.prompt("Document verification: what changed, and what follow-up reading or evidence confirms improvement?");
+  if(notes===null)return;
+  if(notes.trim().length<10)throw Error("Enter at least 10 characters describing the verification evidence.");
+  payload={status:"verified",verification_notes:notes.trim(),verified_by:s.user.id,verified_at:new Date().toISOString(),updated_at:new Date().toISOString()};
+ }else{
+  payload={status:"in_progress",updated_at:new Date().toISOString()};
+ }
+ const {data,error}=await sb.from("spark_corrective_actions").update(payload).eq("id",id).select("id").single();
+ if(error)throw error;if(!data)throw Error("Task update was not saved.");
+ toast(verify?"Follow-up marked verified.":"Task marked in progress.");await sync();
+}
+
 function temperaturesHtml(){
  const rows=s.temps.slice(0,70).map(t=>{
  const outside=(t.min_f!==null&&Number(t.temperature_f)<Number(t.min_f))||(t.max_f!==null&&Number(t.temperature_f)>Number(t.max_f));
